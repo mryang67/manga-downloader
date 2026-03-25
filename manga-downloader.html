@@ -1,0 +1,755 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MangaVault — Internet Archive Downloader</title>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Space+Mono:wght@400;700&family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0a0a0f;
+    --surface: #111118;
+    --surface2: #1a1a24;
+    --border: #2a2a3a;
+    --accent: #ff3c5f;
+    --accent2: #ff8c42;
+    --text: #e8e8f0;
+    --muted: #6a6a8a;
+    --green: #3cffa0;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Space Mono', monospace;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Scanline overlay */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(255,255,255,0.015) 2px,
+      rgba(255,255,255,0.015) 4px
+    );
+    pointer-events: none;
+    z-index: 999;
+  }
+
+  header {
+    padding: 2rem 2.5rem 1.5rem;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: flex-end;
+    gap: 1.5rem;
+    position: relative;
+    overflow: hidden;
+  }
+
+  header::after {
+    content: 'マンガ';
+    font-family: 'Noto Sans JP', sans-serif;
+    font-weight: 700;
+    font-size: 8rem;
+    color: rgba(255,60,95,0.04);
+    position: absolute;
+    right: -1rem;
+    top: 50%;
+    transform: translateY(-50%);
+    pointer-events: none;
+    line-height: 1;
+  }
+
+  .logo {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 3.5rem;
+    letter-spacing: 0.05em;
+    line-height: 1;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .tagline {
+    font-size: 0.65rem;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.15em;
+    padding-bottom: 0.5rem;
+  }
+
+  .main {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 2rem 2.5rem;
+  }
+
+  /* Search bar */
+  .search-section {
+    margin-bottom: 2.5rem;
+  }
+
+  .search-label {
+    font-size: 0.6rem;
+    text-transform: uppercase;
+    letter-spacing: 0.2em;
+    color: var(--accent);
+    margin-bottom: 0.6rem;
+    display: block;
+  }
+
+  .search-row {
+    display: flex;
+    gap: 0.75rem;
+  }
+
+  .search-input {
+    flex: 1;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-family: 'Space Mono', monospace;
+    font-size: 1rem;
+    padding: 0.85rem 1.2rem;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+
+  .search-input:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px rgba(255,60,95,0.15);
+  }
+
+  .search-input::placeholder { color: var(--muted); }
+
+  .btn {
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 1.1rem;
+    letter-spacing: 0.1em;
+    padding: 0 1.8rem;
+    cursor: pointer;
+    transition: background 0.15s, transform 0.1s;
+    white-space: nowrap;
+  }
+
+  .btn:hover { background: #ff5a78; }
+  .btn:active { transform: scale(0.97); }
+
+  .btn-outline {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-family: 'Space Mono', monospace;
+    font-size: 0.75rem;
+    padding: 0.5rem 1rem;
+    cursor: pointer;
+    transition: border-color 0.2s, color 0.2s;
+  }
+  .btn-outline:hover { border-color: var(--accent); color: var(--accent); }
+
+  .btn-green {
+    background: var(--green);
+    color: #000;
+    border: none;
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 1rem;
+    letter-spacing: 0.1em;
+    padding: 0.7rem 1.5rem;
+    cursor: pointer;
+    transition: opacity 0.15s;
+  }
+  .btn-green:hover { opacity: 0.85; }
+  .btn-green:disabled { opacity: 0.3; cursor: default; }
+
+  /* Status bar */
+  .status {
+    font-size: 0.7rem;
+    color: var(--muted);
+    margin-top: 0.75rem;
+    min-height: 1.2em;
+    letter-spacing: 0.05em;
+  }
+
+  .status.loading { color: var(--accent2); }
+  .status.error { color: var(--accent); }
+  .status.success { color: var(--green); }
+
+  /* Results grid */
+  .results-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 1rem;
+  }
+
+  .results-title {
+    font-size: 0.6rem;
+    text-transform: uppercase;
+    letter-spacing: 0.2em;
+    color: var(--muted);
+  }
+
+  .results-count {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 1.1rem;
+    color: var(--accent);
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 1px;
+    background: var(--border);
+    border: 1px solid var(--border);
+    margin-bottom: 2rem;
+  }
+
+  .card {
+    background: var(--surface);
+    padding: 1rem;
+    cursor: pointer;
+    transition: background 0.15s;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .card:hover { background: var(--surface2); }
+
+  .card.selected {
+    background: var(--surface2);
+  }
+
+  .card.selected::before {
+    content: '✓';
+    position: absolute;
+    top: 0.6rem;
+    right: 0.6rem;
+    width: 1.4rem;
+    height: 1.4rem;
+    background: var(--accent);
+    color: #fff;
+    font-size: 0.7rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: monospace;
+    line-height: 1.4rem;
+    text-align: center;
+  }
+
+  .card-thumb {
+    width: 100%;
+    aspect-ratio: 2/3;
+    object-fit: cover;
+    background: var(--surface2);
+    display: block;
+  }
+
+  .card-thumb-placeholder {
+    width: 100%;
+    aspect-ratio: 2/3;
+    background: var(--surface2);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 2rem;
+    color: var(--border);
+  }
+
+  .card-title {
+    font-size: 0.7rem;
+    line-height: 1.4;
+    color: var(--text);
+    word-break: break-word;
+    flex: 1;
+  }
+
+  .card-meta {
+    font-size: 0.6rem;
+    color: var(--muted);
+  }
+
+  .card-formats {
+    display: flex;
+    gap: 0.3rem;
+    flex-wrap: wrap;
+  }
+
+  .tag {
+    font-size: 0.55rem;
+    padding: 0.15rem 0.4rem;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+
+  .tag.pdf { border-color: var(--accent); color: var(--accent); }
+  .tag.cbz { border-color: var(--accent2); color: var(--accent2); }
+  .tag.epub { border-color: var(--green); color: var(--green); }
+
+  /* Download panel */
+  .dl-panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    padding: 1.5rem;
+    margin-bottom: 2rem;
+    display: none;
+  }
+
+  .dl-panel.visible { display: block; }
+
+  .dl-panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 1rem;
+  }
+
+  .dl-panel-title {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 1.3rem;
+    letter-spacing: 0.05em;
+  }
+
+  .dl-options {
+    display: flex;
+    gap: 0.75rem;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+
+  .format-select {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-family: 'Space Mono', monospace;
+    font-size: 0.75rem;
+    padding: 0.5rem 0.75rem;
+    outline: none;
+    cursor: pointer;
+  }
+
+  .dl-queue {
+    margin-top: 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    max-height: 250px;
+    overflow-y: auto;
+  }
+
+  .dl-item {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.5rem 0.75rem;
+    background: var(--surface2);
+    font-size: 0.7rem;
+  }
+
+  .dl-item-name { flex: 1; color: var(--text); }
+  .dl-item-status { color: var(--muted); white-space: nowrap; }
+  .dl-item-status.done { color: var(--green); }
+  .dl-item-status.err { color: var(--accent); }
+
+  .progress-bar {
+    height: 2px;
+    background: var(--border);
+    margin-top: 0.5rem;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    transition: width 0.3s;
+    width: 0%;
+  }
+
+  /* Empty state */
+  .empty {
+    text-align: center;
+    padding: 4rem 2rem;
+    color: var(--muted);
+  }
+
+  .empty-icon {
+    font-size: 3rem;
+    margin-bottom: 1rem;
+    opacity: 0.3;
+  }
+
+  .empty-text {
+    font-size: 0.75rem;
+    line-height: 1.8;
+  }
+
+  /* Pagination */
+  .pagination {
+    display: flex;
+    gap: 0.5rem;
+    justify-content: center;
+    margin-top: 1.5rem;
+  }
+
+  .page-btn {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    font-family: 'Space Mono', monospace;
+    font-size: 0.7rem;
+    padding: 0.4rem 0.8rem;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+
+  .page-btn:hover, .page-btn.active {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  .select-bar {
+    display: flex;
+    gap: 0.5rem;
+    margin-bottom: 0.75rem;
+    align-items: center;
+  }
+
+  .select-count {
+    font-size: 0.65rem;
+    color: var(--muted);
+    margin-left: auto;
+  }
+
+  /* Spinner */
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .spinner {
+    display: inline-block;
+    width: 0.8rem;
+    height: 0.8rem;
+    border: 2px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.6s linear infinite;
+    vertical-align: middle;
+    margin-right: 0.4rem;
+  }
+
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  .card { animation: fadeIn 0.2s ease both; }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <div class="logo">MangaVault</div>
+    <div class="tagline">Internet Archive Bulk Downloader</div>
+  </div>
+</header>
+
+<div class="main">
+
+  <div class="search-section">
+    <span class="search-label">// Search Internet Archive</span>
+    <div class="search-row">
+      <input class="search-input" id="searchInput" type="text" placeholder="e.g. Akira, Dragon Ball, Naruto manga..." autocomplete="off" />
+      <button class="btn" onclick="doSearch()">SEARCH</button>
+    </div>
+    <div class="status" id="status"></div>
+  </div>
+
+  <div id="dlPanel" class="dl-panel">
+    <div class="dl-panel-header">
+      <div class="dl-panel-title">DOWNLOAD QUEUE</div>
+      <button class="btn-outline" onclick="clearSelection()">CLEAR</button>
+    </div>
+    <div class="dl-options">
+      <select class="format-select" id="formatSelect">
+        <option value="pdf">PDF</option>
+        <option value="cbz">CBZ</option>
+        <option value="epub">EPUB</option>
+        <option value="any">Any Available</option>
+      </select>
+      <button class="btn-green" id="dlAllBtn" onclick="downloadAll()">⬇ DOWNLOAD ALL SELECTED</button>
+      <span id="dlCount" style="font-size:0.7rem;color:var(--muted)"></span>
+    </div>
+    <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+    <div class="dl-queue" id="dlQueue"></div>
+  </div>
+
+  <div id="resultsSection">
+    <div class="empty">
+      <div class="empty-icon">本</div>
+      <div class="empty-text">Search for a manga title above.<br>Results come from Internet Archive's open library.</div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+let allResults = [];
+let selected = new Set();
+let currentPage = 0;
+const PAGE_SIZE = 24;
+let totalResults = 0;
+let currentQuery = '';
+
+const statusEl = document.getElementById('status');
+const resultsSection = document.getElementById('resultsSection');
+const dlPanel = document.getElementById('dlPanel');
+const dlQueue = document.getElementById('dlQueue');
+const dlCount = document.getElementById('dlCount');
+const progressFill = document.getElementById('progressFill');
+
+document.getElementById('searchInput').addEventListener('keydown', e => {
+  if (e.key === 'Enter') doSearch();
+});
+
+function setStatus(msg, type = '') {
+  statusEl.className = 'status ' + type;
+  statusEl.innerHTML = msg;
+}
+
+async function doSearch(page = 0) {
+  const q = document.getElementById('searchInput').value.trim();
+  if (!q) return;
+  currentQuery = q;
+  currentPage = page;
+
+  setStatus('<span class="spinner"></span> Searching Internet Archive...', 'loading');
+
+  const query = encodeURIComponent(`${q} AND mediatype:texts AND (subject:manga OR subject:comic)`);
+  const url = `https://archive.org/advancedsearch.php?q=${query}&fl[]=identifier,title,description,subject,year,format&rows=${PAGE_SIZE}&page=${page + 1}&output=json&sort[]=downloads+desc`;
+
+  try {
+    const res = await fetch(url);
+    const data = await res.json();
+    totalResults = data.response.numFound;
+    allResults = data.response.docs;
+
+    if (allResults.length === 0) {
+      setStatus('No results found. Try different keywords.', 'error');
+      resultsSection.innerHTML = `<div class="empty"><div class="empty-icon">?</div><div class="empty-text">No results found for "${q}".<br>Try broader terms like just the series name.</div></div>`;
+      return;
+    }
+
+    setStatus(`Found ${totalResults.toLocaleString()} results — showing page ${page + 1}`, 'success');
+    renderResults();
+  } catch (err) {
+    setStatus('Search failed. Check your connection.', 'error');
+  }
+}
+
+async function getFormats(identifier) {
+  try {
+    const res = await fetch(`https://archive.org/metadata/${identifier}/files`);
+    const data = await res.json();
+    const files = data.result || [];
+    const fmts = {};
+    for (const f of files) {
+      const name = f.name || '';
+      const lower = name.toLowerCase();
+      if (lower.endsWith('.pdf')) fmts.pdf = name;
+      else if (lower.endsWith('.cbz')) fmts.cbz = name;
+      else if (lower.endsWith('.epub')) fmts.epub = name;
+    }
+    return fmts;
+  } catch { return {}; }
+}
+
+function renderResults() {
+  const items = allResults;
+
+  let html = `
+    <div class="results-header">
+      <span class="results-title">// Results</span>
+      <span class="results-count">${totalResults.toLocaleString()} found</span>
+    </div>
+    <div class="select-bar">
+      <button class="btn-outline" onclick="selectAll()">SELECT ALL</button>
+      <button class="btn-outline" onclick="deselectAll()">DESELECT ALL</button>
+      <span class="select-count" id="selCount">${selected.size} selected</span>
+    </div>
+    <div class="grid" id="grid">
+  `;
+
+  items.forEach((item, i) => {
+    const delay = i * 20;
+    const thumbUrl = `https://archive.org/services/img/${item.identifier}`;
+    const isSelected = selected.has(item.identifier);
+    const fmtsRaw = Array.isArray(item.format) ? item.format : (item.format ? [item.format] : []);
+    const hasPdf = fmtsRaw.some(f => f.toLowerCase().includes('pdf'));
+    const hasCbz = fmtsRaw.some(f => f.toLowerCase().includes('cbz'));
+    const hasEpub = fmtsRaw.some(f => f.toLowerCase().includes('epub'));
+
+    html += `
+      <div class="card ${isSelected ? 'selected' : ''}" style="animation-delay:${delay}ms" onclick="toggleSelect('${item.identifier}', this)" data-id="${item.identifier}" data-title="${encodeURIComponent(item.title || item.identifier)}">
+        <img class="card-thumb" src="${thumbUrl}" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" loading="lazy" />
+        <div class="card-thumb-placeholder" style="display:none">📖</div>
+        <div class="card-title">${escHtml(item.title || item.identifier)}</div>
+        <div class="card-meta">${item.year || ''}</div>
+        <div class="card-formats">
+          ${hasPdf ? '<span class="tag pdf">PDF</span>' : ''}
+          ${hasCbz ? '<span class="tag cbz">CBZ</span>' : ''}
+          ${hasEpub ? '<span class="tag epub">EPUB</span>' : ''}
+          ${!hasPdf && !hasCbz && !hasEpub ? '<span class="tag">TXT/HTML</span>' : ''}
+        </div>
+      </div>
+    `;
+  });
+
+  html += `</div>`;
+
+  // Pagination
+  const totalPages = Math.ceil(totalResults / PAGE_SIZE);
+  if (totalPages > 1) {
+    html += `<div class="pagination">`;
+    if (currentPage > 0) html += `<button class="page-btn" onclick="doSearch(${currentPage - 1})">← PREV</button>`;
+    const start = Math.max(0, currentPage - 2);
+    const end = Math.min(totalPages - 1, currentPage + 2);
+    for (let p = start; p <= end; p++) {
+      html += `<button class="page-btn ${p === currentPage ? 'active' : ''}" onclick="doSearch(${p})">${p + 1}</button>`;
+    }
+    if (currentPage < totalPages - 1) html += `<button class="page-btn" onclick="doSearch(${currentPage + 1})">NEXT →</button>`;
+    html += `</div>`;
+  }
+
+  resultsSection.innerHTML = html;
+  updateSelCount();
+}
+
+function escHtml(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function toggleSelect(id, cardEl) {
+  if (selected.has(id)) {
+    selected.delete(id);
+    cardEl.classList.remove('selected');
+  } else {
+    selected.add(id);
+    cardEl.classList.add('selected');
+  }
+  updateSelCount();
+  updatePanel();
+}
+
+function selectAll() {
+  allResults.forEach(item => selected.add(item.identifier));
+  document.querySelectorAll('.card').forEach(c => c.classList.add('selected'));
+  updateSelCount();
+  updatePanel();
+}
+
+function deselectAll() {
+  selected.clear();
+  document.querySelectorAll('.card').forEach(c => c.classList.remove('selected'));
+  updateSelCount();
+  updatePanel();
+}
+
+function clearSelection() {
+  deselectAll();
+}
+
+function updateSelCount() {
+  const el = document.getElementById('selCount');
+  if (el) el.textContent = `${selected.size} selected`;
+}
+
+function updatePanel() {
+  if (selected.size === 0) {
+    dlPanel.classList.remove('visible');
+    return;
+  }
+  dlPanel.classList.add('visible');
+  dlCount.textContent = `${selected.size} item${selected.size > 1 ? 's' : ''} queued`;
+
+  dlQueue.innerHTML = '';
+  selected.forEach(id => {
+    const item = allResults.find(r => r.identifier === id);
+    const title = item ? (item.title || id) : id;
+    const row = document.createElement('div');
+    row.className = 'dl-item';
+    row.id = `dlitem-${id}`;
+    row.innerHTML = `<span class="dl-item-name">${escHtml(title.substring(0, 60))}${title.length > 60 ? '…' : ''}</span><span class="dl-item-status" id="dlstatus-${id}">queued</span>`;
+    dlQueue.appendChild(row);
+  });
+}
+
+async function downloadAll() {
+  if (selected.size === 0) return;
+  const btn = document.getElementById('dlAllBtn');
+  btn.disabled = true;
+  btn.textContent = '⏳ DOWNLOADING...';
+
+  const ids = [...selected];
+  const fmt = document.getElementById('formatSelect').value;
+  let done = 0;
+
+  for (const id of ids) {
+    const statusEl2 = document.getElementById(`dlstatus-${id}`);
+    if (statusEl2) { statusEl2.textContent = 'fetching...'; statusEl2.className = 'dl-item-status'; }
+
+    try {
+      const fmts = await getFormats(id);
+      let filename = null;
+
+      if (fmt === 'pdf' && fmts.pdf) filename = fmts.pdf;
+      else if (fmt === 'cbz' && fmts.cbz) filename = fmts.cbz;
+      else if (fmt === 'epub' && fmts.epub) filename = fmts.epub;
+      else if (fmt === 'any') filename = fmts.pdf || fmts.cbz || fmts.epub || null;
+
+      if (filename) {
+        const dlUrl = `https://archive.org/download/${id}/${encodeURIComponent(filename)}`;
+        triggerDownload(dlUrl, filename);
+        if (statusEl2) { statusEl2.textContent = '✓ downloading'; statusEl2.className = 'dl-item-status done'; }
+      } else {
+        // fallback: open page
+        window.open(`https://archive.org/details/${id}`, '_blank');
+        if (statusEl2) { statusEl2.textContent = '→ opened page (no file found)'; statusEl2.className = 'dl-item-status'; }
+      }
+    } catch (e) {
+      if (statusEl2) { statusEl2.textContent = '✗ error'; statusEl2.className = 'dl-item-status err'; }
+    }
+
+    done++;
+    progressFill.style.width = `${(done / ids.length) * 100}%`;
+    await sleep(600); // stagger to avoid rate limiting
+  }
+
+  btn.disabled = false;
+  btn.textContent = '✓ DONE';
+  setTimeout(() => { btn.textContent = '⬇ DOWNLOAD ALL SELECTED'; }, 3000);
+}
+
+function triggerDownload(url, filename) {
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.target = '_blank';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+}
+
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+</script>
+</body>
+</html>
